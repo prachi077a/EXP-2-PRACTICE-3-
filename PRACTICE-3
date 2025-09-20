@@ -1,0 +1,309 @@
+{
+  "name": "ecommerce-catalog",
+  "version": "1.0.0",
+  "description": "E-commerce Catalog with Nested Document Structure in MongoDB",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon app.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.0.0",
+    "express": "^4.18.0",
+    "mongoose": "^6.3.0"
+  },
+  "devDependencies": {
+    "nodemon": "^2.0.15"
+  }
+}
+MONGODB_URI=mongodb://localhost:27017/ecommerceDB
+PORT=3000
+const mongoose = require('mongoose');
+
+const variantSchema = new mongoose.Schema({
+  color: {
+    type: String,
+    required: true
+  },
+  size: {
+    type: String,
+    required: true
+  },
+  stock: {
+    type: Number,
+    required: true,
+    min: 0
+  }
+}, { _id: true });
+
+const productSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  price: {
+    type: Number,
+    required: true,
+    min: 0
+  },
+  category: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  variants: [variantSchema]
+}, {
+  timestamps: true
+});
+
+const Product = mongoose.model('Product', productSchema);
+
+module.exports = Product;
+const Product = require('../models/product');
+
+// Get all products
+exports.getAllProducts = async (req, res) => {
+  try {
+    const products = await Product.find();
+    res.status(200).json(products);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Get products by category
+exports.getProductsByCategory = async (req, res) => {
+  try {
+    const category = req.params.category;
+    const products = await Product.find({ category });
+    res.status(200).json(products);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Get products by variant color
+exports.getProductsByColor = async (req, res) => {
+  try {
+    const color = req.params.color;
+    const products = await Product.find({ 'variants.color': color });
+    res.status(200).json(products);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Get products with variant details projection
+exports getProductsWithVariantProjection = async (req, res) => {
+  try {
+    // Project only specific fields including variants
+    const products = await Product.find({}, {
+      name: 1,
+      price: 1,
+      category: 1,
+      'variants.color': 1,
+      'variants.size': 1
+    });
+    res.status(200).json(products);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Create a new product
+exports.createProduct = async (req, res) => {
+  try {
+    const { name, price, category, variants } = req.body;
+    
+    if (!name || !price || !category || !variants || variants.length === 0) {
+      return res.status(400).json({ message: 'Please provide all required fields including at least one variant' });
+    }
+    
+    const newProduct = new Product({
+      name,
+      price,
+      category,
+      variants
+    });
+    
+    const savedProduct = await newProduct.save();
+    res.status(201).json(savedProduct);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Add a variant to a product
+exports.addVariantToProduct = async (req, res) => {
+  try {
+    const { color, size, stock } = req.body;
+    const productId = req.params.id;
+    
+    if (!color || !size || stock === undefined) {
+      return res.status(400).json({ message: 'Please provide color, size, and stock for the variant' });
+    }
+    
+    const product = await Product.findById(productId);
+    
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+    
+    product.variants.push({ color, size, stock });
+    const updatedProduct = await product.save();
+    
+    res.status(200).json(updatedProduct);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Update stock of a specific variant
+exports.updateVariantStock = async (req, res) => {
+  try {
+    const { productId, variantId } = req.params;
+    const { stock } = req.body;
+    
+    if (stock === undefined) {
+      return res.status(400).json({ message: 'Please provide the new stock value' });
+    }
+    
+    const product = await Product.findOneAndUpdate(
+      { _id: productId, 'variants._id': variantId },
+      { $set: { 'variants.$.stock': stock } },
+      { new: true }
+    );
+    
+    if (!product) {
+      return res.status(404).json({ message: 'Product or variant not found' });
+    }
+    
+    res.status(200).json(product);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Insert sample products
+exports.insertSampleProducts = async (req, res) => {
+  try {
+    // Clear existing products
+    await Product.deleteMany({});
+    
+    const sampleProducts = [
+      {
+        name: "Winter Jacket",
+        price: 200,
+        category: "Apparel",
+        variants: [
+          { color: "Red", size: "M", stock: 15 },
+          { color: "Blue", size: "L", stock: 10 },
+          { color: "Black", size: "S", stock: 5 }
+        ]
+      },
+      {
+        name: "Smartphone",
+        price: 699,
+        category: "Electronics",
+        variants: [
+          { color: "Black", size: "128GB", stock: 20 },
+          { color: "White", size: "256GB", stock: 15 }
+        ]
+      },
+      {
+        name: "Running Shoes",
+        price: 120,
+        category: "Footwear",
+        variants: [
+          { color: "Red", size: "M", stock: 25 },
+          { color: "Blue", size: "L", stock: 18 },
+          { color: "Green", size: "S", stock: 12 }
+        ]
+      }
+    ];
+    
+    const insertedProducts = await Product.insertMany(sampleProducts);
+    res.status(201).json(insertedProducts);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+const express = require('express');
+const router = express.Router();
+const {
+  getAllProducts,
+  getProductsByCategory,
+  getProductsByColor,
+  getProductsWithVariantProjection,
+  createProduct,
+  addVariantToProduct,
+  updateVariantStock,
+  insertSampleProducts
+} = require('../controllers/productController');
+
+// Get all products
+router.get('/products', getAllProducts);
+
+// Get products by category
+router.get('/products/category/:category', getProductsByCategory);
+
+// Get products by variant color
+router.get('/products/by-color/:color', getProductsByColor);
+
+// Get products with variant projection
+router.get('/products/projection', getProductsWithVariantProjection);
+
+// Create a new product
+router.post('/products', createProduct);
+
+// Add a variant to a product
+router.post('/products/:id/variants', addVariantToProduct);
+
+// Update variant stock
+router.patch('/products/:productId/variants/:variantId/stock', updateVariantStock);
+
+// Insert sample products
+router.post('/products/samples', insertSampleProducts);
+
+module.exports = router;
+const express = require('express');
+const mongoose = require('mongoose');
+const dotenv = require('dotenv');
+const productRoutes = require('./routes/productRoutes');
+
+// Load environment variables
+dotenv.config();
+
+const app = express();
+
+// Middleware to parse JSON bodies
+app.use(express.json());
+
+// Connect to MongoDB
+mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/ecommerceDB', {
+  useNewUrlParser: true,
+  useUnifiedTopology: true
+})
+.then(() => console.log('Connected to MongoDB'))
+.catch(err => console.error('Could not connect to MongoDB', err));
+
+// Use product routes
+app.use('/', productRoutes);
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+  console.error(err.stack);
+  res.status(500).json({ message: 'Something went wrong!' });
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
+
+
+
+
+
+
